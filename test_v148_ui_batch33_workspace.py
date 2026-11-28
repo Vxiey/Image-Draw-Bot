@@ -88,6 +88,19 @@ class NativeStudioWorkspaceTests(unittest.TestCase):
                 self.fail(description + '; actual root geometry: ' + root.geometry())
             time.sleep(.01)
 
+    def wait_for_background_worker(self, root, app):
+        # The real app services its UI and worker callbacks inside Tk.mainloop.
+        # Exercise the same dispatch immediately after the user clicks Replace.
+        deadline = time.monotonic() + 5
+        def check():
+            if not app.activity or time.monotonic() >= deadline:
+                root.quit()
+            else:
+                root.after(10, check)
+        root.after(0, check)
+        root.mainloop()
+        self.assertIsNone(app.activity, app.status.get())
+
     @contextmanager
     def workspace(self):
         with ExitStack() as stack:
@@ -223,13 +236,13 @@ class NativeStudioWorkspaceTests(unittest.TestCase):
             selectors, actions = open_adjustment(app.guided_adjust_background_button)
             selectors[0].set('Light background')
             selectors[1].set('Conservative')
+            actions['Replace cutout'].invoke()
+            self.assertEqual(app.activity, 'background-remove', app.status.get())
+            self.wait_for_background_worker(root, app)
             expected = remove_background(saved, mode='Light background', strength='Conservative')
             with expected.image:
                 self.assertFalse(expected.metadata.get('no_op_reason'), expected.metadata)
                 self.assertNotEqual(first.tobytes(), expected.image.tobytes())
-                actions['Replace cutout'].invoke()
-                self.assertEqual(app.activity, 'background-remove', app.status.get())
-                self.wait(root, lambda: not app.activity, 'Background replacement worker did not finish')
                 self.assertIsNot(app.original, first, app.status.get())
                 self.assertEqual(app.original.tobytes(), expected.image.tobytes())
             self.assertIs(app.background_removal_original, saved)
