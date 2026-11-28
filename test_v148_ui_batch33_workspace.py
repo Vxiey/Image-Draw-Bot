@@ -223,12 +223,15 @@ class NativeStudioWorkspaceTests(unittest.TestCase):
             selectors, actions = open_adjustment(app.guided_adjust_background_button)
             selectors[0].set('Light background')
             selectors[1].set('Conservative')
-            actions['Replace cutout'].invoke()
-            self.wait(root, lambda: app.original is not first and not app.activity, 'Did not replace the cutout')
             expected = remove_background(saved, mode='Light background', strength='Conservative')
             with expected.image:
-                self.assertEqual(app.original.tobytes(), expected.image.tobytes())
+                self.assertFalse(expected.metadata.get('no_op_reason'), expected.metadata)
                 self.assertNotEqual(first.tobytes(), expected.image.tobytes())
+                actions['Replace cutout'].invoke()
+                self.assertEqual(app.activity, 'background-remove', app.status.get())
+                self.wait(root, lambda: not app.activity, 'Background replacement worker did not finish')
+                self.assertIsNot(app.original, first, app.status.get())
+                self.assertEqual(app.original.tobytes(), expected.image.tobytes())
             self.assertIs(app.background_removal_original, saved)
 
             app.ui_mode.set('Advanced')
